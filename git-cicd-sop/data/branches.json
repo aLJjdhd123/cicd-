@@ -1,0 +1,46 @@
+{
+  "branches": [
+    {
+      "name": "master(main)",
+      "type": "mainline",
+      "base": null,
+      "created_at": "2026-12-08 10:00:00",
+      "protected": true
+    },
+    {
+      "name": "develop",
+      "type": "mainline",
+      "base": null,
+      "created_at": "2026-12-08 10:00:00",
+      "protected": true
+    },
+    {
+      "name": "production(deploy)",
+      "type": "mainline",
+      "base": null,
+      "created_at": "2026-12-08 10:00:00",
+      "protected": true
+    },
+    {
+      "name": "feature/PROD_003",
+      "type": "feature",
+      "base": "develop",
+      "created_at": "2026-12-08 10:00:00",
+      "protected": false
+    },
+    {
+      "name": "feature/PROD_013",
+      "type": "feature",
+      "base": "develop",
+      "created_at": "2026-12-08 10:00:00",
+      "protected": false
+    },
+    {
+      "name": "zhj",
+      "type": "branch",
+      "base": null,
+      "created_at": "2026-12-08 18:03:22",
+      "protected": false
+    }
+  ]
+}

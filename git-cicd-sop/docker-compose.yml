@@ -1,0 +1,32 @@
+name: git-cicd-sop
+
+services:
+  api:
+    build: .
+    container_name: git-cicd-sop
+    ports:
+      - "8000:8000"
+    environment:
+      - TZ=Asia/Shanghai
+      - DATA_DIR=/app/data
+      - CONFIG_PATH=/app/config.json
+      # 可选：缩短演示用监控窗口（模拟分钟数 / 每个模拟分钟的秒数）
+      - MONITOR_TOTAL_MINUTES=${MONITOR_TOTAL_MINUTES:-60}
+      - MONITOR_TICK_SECONDS=${MONITOR_TICK_SECONDS:-1}
+    # Windows Docker Desktop 可直接使用相对路径挂载；数据与配置持久化到宿主机
+    volumes:
+      - ./data:/app/data
+      - ./config.json:/app/config.json
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped

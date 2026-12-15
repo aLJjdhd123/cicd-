@@ -1,0 +1,62 @@
+{
+  "mode": "mock",
+  "adapters": {
+    "git": {
+      "mode": "mock"
+    },
+    "monitor": {
+      "mode": "mock"
+    },
+    "notify": {
+      "mode": "mock"
+    }
+  },
+  "monitor_total_minutes": 60,
+  "thresholds": {
+    "cpu": 80,
+    "memory": 85,
+    "error_rate": 5,
+    "latency": 800
+  },
+  "git": {
+    "provider": "github",
+    "base_url": "https://api.github.com",
+    "project_id": "",
+    "token": "",
+    "source_branch": "feature/PROD_013",
+    "target_branch": "production",
+    "mock_branches": [
+      "master(main)",
+      "develop",
+      "production(deploy)",
+      "feature/PROD_003",
+      "feature/PROD_013",
+      "zhj"
+    ],
+    "protected_branches": [
+      "master(main)",
+      "develop",
+      "production(deploy)"
+    ],
+    "branch_prefixes": [
+      "feature/",
+      "hotfix/",
+      "release/"
+    ],
+    "timeout_seconds": 8,
+    "verify_ssl": true
+  },
+  "prometheus": {
+    "base_url": "",
+    "query_cpu": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+    "query_memory": "(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100",
+    "query_error_rate": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m])) * 100",
+    "query_latency": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) * 1000",
+    "timeout_seconds": 5
+  },
+  "notify": {
+    "provider": "webhook",
+    "webhook_url": "",
+    "timeout_seconds": 5
+  }
+}

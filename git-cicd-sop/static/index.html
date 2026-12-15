@@ -1,0 +1,2373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Git 分支与 CICD 上线流程 SOP</title>
+  <script src="/static/vendor/mermaid.min.js"></script>
+  <script src="/static/vendor/chart.umd.min.js"></script>
+  <script>
+    // 本地依赖缺失时回退到公开 CDN，保证页面可用
+    if (typeof mermaid === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"><\/script>');
+    }
+    if (typeof Chart === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --radius: 10px;
+      --mono: Consolas, "Courier New", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      font-size: 14px;
+    }
+
+    .page {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 22px 36px;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .page-header h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0.3px;
+    }
+
+    .page-header p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .conn { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+    .conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9ca3af; }
+    .conn.ok::before { background: var(--green); }
+    .conn.bad::before { background: var(--red); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .card-title {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .muted { color: var(--muted); font-size: 12px; }
+
+    .monitor-title-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: 0.15s;
+    }
+
+    .mini-btn.active {
+      color: var(--blue);
+      border-color: #bfdbfe;
+      background: var(--blue-soft);
+      font-weight: 600;
+    }
+
+    .flow-card { margin-bottom: 16px; }
+
+    .mermaid-wrap {
+      overflow-x: auto;
+      min-height: 220px;
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .mermaid-wrap svg {
+      max-width: none !important;
+      width: auto !important;
+      min-width: 1180px;
+      height: auto;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .monitor-meta {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .monitor-meta b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+    .progress {
+      height: 8px;
+      background: #eef2f7;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #3b82f6, #16a34a);
+      transition: width 0.4s ease;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-card {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 10px 11px 8px;
+      background: #fff;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .metric-card.alert {
+      border-color: #fca5a5;
+      background: var(--red-soft);
+    }
+
+    .metric-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .metric-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #ecfdf5;
+      color: var(--green);
+    }
+
+    .metric-card.alert .metric-badge { background: #fee2e2; color: var(--red); }
+
+    .metric-value {
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
+      margin: 4px 0 2px;
+    }
+
+    .metric-value b {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .metric-card.alert .metric-value b { color: var(--red); }
+
+    .metric-value em { font-style: normal; font-size: 11px; color: var(--muted); }
+
+    .chart-box { height: 92px; position: relative; }
+
+    .metric-foot { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .metric-foot span { color: var(--red); font-family: var(--mono); }
+
+    .log-block { margin-top: 14px; }
+
+    .log-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .log-list {
+      height: 190px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .log-list.small { height: 140px; }
+
+    .log-line {
+      display: flex;
+      gap: 8px;
+      padding: 2px 0;
+      color: #475569;
+      border-bottom: 1px dashed #eef2f7;
+      word-break: break-all;
+    }
+
+    .log-line:last-child { border-bottom: 0; }
+    .log-time { color: #94a3b8; flex: 0 0 auto; }
+    .log-line.error { color: var(--red); }
+    .log-line.warn { color: var(--amber); }
+    .log-line.success { color: var(--green); }
+
+    .empty { color: #94a3b8; text-align: center; padding: 18px 0; font-family: inherit; }
+
+    .status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .status-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
+    .status-badge.pending { color: var(--muted); }
+    .status-badge.info { color: var(--blue); border-color: #bfdbfe; background: var(--blue-soft); }
+    .status-badge.info::before { background: var(--blue); }
+    .status-badge.success { color: var(--green); border-color: #bbf7d0; background: var(--green-soft); }
+    .status-badge.success::before { background: var(--green); }
+    .status-badge.danger { color: var(--red); border-color: #fecaca; background: var(--red-soft); }
+    .status-badge.danger::before { background: var(--red); }
+    .status-badge.warn { color: var(--amber); border-color: #fde68a; background: var(--amber-soft); }
+    .status-badge.warn::before { background: var(--amber); }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px 12px;
+      margin-bottom: 14px;
+    }
+
+    .info-item {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 0;
+    }
+
+    .info-item span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+    .info-item b { display: block; font-size: 12px; word-break: break-all; font-family: var(--mono); font-weight: 600; }
+
+    .branch-picker {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #fafafa;
+    }
+
+    .branch-picker-title {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .branch-picker-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .branch-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 150px;
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 120px;
+    }
+
+    .branch-field[hidden] {
+      display: none;
+    }
+
+    .branch-field select {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+
+    .branch-field select:focus {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 2px #eff6ff;
+    }
+
+    .branch-field select:disabled {
+      background: #f3f4f6;
+      color: #9ca3af;
+    }
+
+    .branch-target-value {
+      display: block;
+      padding: 7px 8px;
+      border: 1px dashed var(--line);
+      border-radius: 6px;
+      background: #fff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .branch-arrow {
+      padding-bottom: 9px;
+      color: var(--muted);
+    }
+
+    .branch-picker-row .mini-btn {
+      margin-bottom: 1px;
+      flex: 0 0 auto;
+    }
+
+    .branch-create-form {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+    }
+
+    .branch-create-form[hidden] {
+      display: none;
+    }
+
+    .branch-create-form .branch-field {
+      flex: 1 1 160px;
+    }
+
+    .branch-create-form input {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+
+    .branch-create-form input:focus {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 2px #eff6ff;
+    }
+
+    .branch-create-actions {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 1px;
+    }
+
+    .branch-note {
+      margin-top: 6px;
+      font-size: 10.5px;
+      color: #94a3b8;
+    }
+
+    .branch-manage-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .branch-manage-panel {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+    }
+
+    .branch-manage-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .branch-search {
+      flex: 1;
+      min-width: 120px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 11.5px;
+      font-family: inherit;
+      color: var(--text);
+      outline: none;
+      background: #fff;
+    }
+
+    .branch-search:focus {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 2px #eff6ff;
+    }
+
+    .branch-table {
+      font-size: 11px;
+    }
+
+    .branch-table th,
+    .branch-table td {
+      padding: 6px;
+    }
+
+    .branch-table td.branch-name {
+      font-family: var(--mono);
+      font-weight: 600;
+    }
+
+    .branch-badge {
+      display: inline-block;
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: var(--muted);
+      margin-right: 3px;
+      white-space: nowrap;
+    }
+
+    .branch-badge.current {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .branch-badge.protected {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    .branch-actions {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .branch-actions button {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 5px;
+      padding: 3px 6px;
+      font-size: 10.5px;
+      font-family: inherit;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .branch-actions button:hover:not(:disabled) {
+      border-color: #9ca3af;
+      color: var(--text);
+    }
+
+    .branch-actions button.danger {
+      color: var(--red);
+      border-color: #fecaca;
+    }
+
+    .branch-actions button:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(15, 23, 42, 0.45);
+    }
+
+    .modal-mask[hidden] {
+      display: none;
+    }
+
+    .modal-card {
+      width: min(420px, 100%);
+      background: #fff;
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
+    }
+
+    .modal-card h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+    }
+
+    .modal-card p {
+      margin: 0 0 12px;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .modal-card input {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--text);
+      outline: none;
+    }
+
+    .modal-card input:focus {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 2px #eff6ff;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .modal-actions .btn {
+      flex: 0 0 auto;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .btn {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+      background: #fff;
+      color: var(--text);
+      transition: 0.15s;
+      flex: 1 1 auto;
+    }
+
+    .btn:hover:not(:disabled) { border-color: #9ca3af; background: #f9fafb; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn.success { background: var(--green); border-color: var(--green); color: #fff; }
+    .btn.success:hover:not(:disabled) { background: #166534; }
+    .btn.danger-outline { color: var(--red); border-color: #fecaca; background: var(--red-soft); }
+    .btn.warn { color: var(--amber); border-color: #fde68a; background: var(--amber-soft); }
+    .btn.warn-outline { color: var(--amber); border-color: #fde68a; }
+
+    .action-msg {
+      min-height: 20px;
+      font-size: 12px;
+      padding: 5px 9px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      color: var(--muted);
+      background: transparent;
+    }
+
+    .action-msg.success { color: var(--green); background: var(--green-soft); }
+    .action-msg.error { color: var(--red); background: var(--red-soft); }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      gap: 16px;
+      margin-top: 16px;
+      align-items: start;
+    }
+
+    .services-section {
+      margin-top: 16px;
+      margin-bottom: 16px;
+    }
+
+    .services-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .service-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fafafa;
+      min-width: 0;
+    }
+
+    .service-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .service-head h3 {
+      margin: 0;
+      font-size: 13px;
+    }
+
+    .service-head p {
+      margin: 3px 0 0;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .service-mode {
+      margin-bottom: 0;
+    }
+
+    .service-mode .mode-btn {
+      padding: 5px 8px;
+      font-size: 11px;
+    }
+
+    .service-form {
+      margin-bottom: 0;
+      gap: 8px;
+    }
+
+    .service-form .span-2 {
+      grid-column: span 2;
+    }
+
+    .service-form input,
+    .service-form select {
+      padding: 6px 8px;
+      font-size: 11.5px;
+    }
+
+    .service-card details.advanced {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .service-card details.advanced summary {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .service-card details.advanced .form-grid {
+      margin-top: 8px;
+      margin-bottom: 0;
+    }
+
+    .service-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .service-actions .btn {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 11.5px;
+    }
+
+    .service-result {
+      min-height: 17px;
+      font-size: 10.5px;
+      line-height: 1.6;
+      word-break: break-all;
+    }
+
+    .service-result.ok {
+      color: var(--green);
+    }
+
+    .service-result.error {
+      color: var(--red);
+    }
+
+    .versions-section {
+      margin-top: 0;
+    }
+
+    @media (max-width: 1100px) {
+      .services-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .service-form .span-2 {
+        grid-column: span 1;
+      }
+    }
+
+    .mode-switch {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 7px;
+      font-size: 12.5px;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--muted);
+    }
+
+    .mode-btn.active {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .form-grid label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .form-grid input,
+    .form-grid select {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--text);
+      outline: none;
+      background: #fff;
+    }
+
+    .form-grid input:focus,
+    .form-grid select:focus { border-color: #93c5fd; box-shadow: 0 0 0 2px #eff6ff; }
+
+    .adapter-summary {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.7;
+      background: #f8fafc;
+      border: 1px dashed var(--line);
+      border-radius: 7px;
+      padding: 8px 10px;
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 8px 8px;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+
+    th { color: var(--muted); font-weight: 600; font-size: 11px; background: #fafafa; }
+
+    tr.current td { background: #f0f9ff; }
+    td.mono { font-family: var(--mono); font-size: 11px; }
+
+    .tag {
+      display: inline-block;
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      margin-left: 4px;
+    }
+
+    .v-stable { color: var(--green); }
+    .v-rolled_back { color: var(--amber); }
+    .v-deploying { color: var(--blue); }
+
+    @media (max-width: 1100px) {
+      .main-grid, .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 700px) {
+      .page { padding: 14px; }
+      .metrics-grid, .form-grid, .info-grid { grid-template-columns: 1fr; }
+      .page-header h1 { font-size: 18px; }
+      .flow-card .mermaid-wrap { justify-content: flex-start; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1>Git 分支与 CICD 上线流程 SOP</h1>
+      <p>分支模型 → MR 审核 → 上线评审 → CICD 部署 → 大盘监控 → 告警回滚</p>
+    </div>
+    <div class="header-right">
+      <span class="chip">UI v1.4</span>
+      <span id="header-mode" class="chip">模拟模式</span>
+      <span id="pipeline-status-top" class="status-badge pending">待MR审核</span>
+      <span id="conn-state" class="conn">服务连接中</span>
+    </div>
+  </header>
+
+  <!-- 1. 流程图 -->
+  <section class="card flow-card">
+    <div class="card-title">
+      <h2>完整流程图</h2>
+      <span class="muted">白板简约风格 · 红色主流程箭头</span>
+    </div>
+    <div id="mermaid-container" class="mermaid-wrap">
+      <div class="empty">流程图加载中 ...</div>
+    </div>
+  </section>
+
+  <div class="main-grid">
+    <!-- 2. 实时监控 -->
+    <section class="card">
+      <div class="card-title">
+        <h2>实时监控面板</h2>
+        <div class="monitor-title-right">
+          <button id="monitor-mode-mock" class="mini-btn active">模拟指标</button>
+          <button id="monitor-mode-external" class="mini-btn">外部监控指标</button>
+          <span id="monitor-state" class="status-badge pending">未启动</span>
+        </div>
+      </div>
+      <div class="monitor-meta">
+        <span>观测版本 <b id="monitor-version">-</b></span>
+        <span>数据源 <b id="monitor-source">-</b></span>
+        <span>观测窗口 <b id="monitor-window">-</b></span>
+      </div>
+      <div class="progress"><div id="monitor-progress" class="progress-fill"></div></div>
+
+      <div class="metrics-grid">
+        <div class="metric-card" id="metric-cpu">
+          <div class="metric-head"><span>CPU 使用率</span><span class="metric-badge">正常</span></div>
+          <div class="metric-value"><b>--</b><em>%</em></div>
+          <div class="chart-box"><canvas id="chart-cpu"></canvas></div>
+          <div class="metric-foot">阈值 ≤ <span data-threshold="cpu">80</span>%</div>
+        </div>
+        <div class="metric-card" id="metric-memory">
+          <div class="metric-head"><span>内存占用</span><span class="metric-badge">正常</span></div>
+          <div class="metric-value"><b>--</b><em>%</em></div>
+          <div class="chart-box"><canvas id="chart-memory"></canvas></div>
+          <div class="metric-foot">阈值 ≤ <span data-threshold="memory">85</span>%</div>
+        </div>
+        <div class="metric-card" id="metric-error_rate">
+          <div class="metric-head"><span>请求错误率</span><span class="metric-badge">正常</span></div>
+          <div class="metric-value"><b>--</b><em>%</em></div>
+          <div class="chart-box"><canvas id="chart-error_rate"></canvas></div>
+          <div class="metric-foot">阈值 ≤ <span data-threshold="error_rate">5</span>%</div>
+        </div>
+        <div class="metric-card" id="metric-latency">
+          <div class="metric-head"><span>平均响应时间</span><span class="metric-badge">正常</span></div>
+          <div class="metric-value"><b>--</b><em>ms</em></div>
+          <div class="chart-box"><canvas id="chart-latency"></canvas></div>
+          <div class="metric-foot">阈值 ≤ <span data-threshold="latency">800</span>ms</div>
+        </div>
+      </div>
+
+      <div class="log-block">
+        <div class="log-title"><span>监控日志</span><span class="muted">采集时间 / 数值 / 告警事件</span></div>
+        <div id="monitor-logs" class="log-list"><div class="empty">暂无监控日志</div></div>
+      </div>
+    </section>
+
+    <!-- 3. 流水线操作与状态 -->
+    <section class="card">
+      <div class="status-head">
+        <h2 style="margin:0;font-size:15px;">流水线状态</h2>
+        <span id="pipeline-status" class="status-badge pending">待MR审核</span>
+      </div>
+
+      <div class="info-grid">
+        <div class="info-item"><span>当前节点</span><b id="current-stage">-</b></div>
+        <div class="info-item"><span>分支名称</span><b id="current-branch">-</b></div>
+        <div class="info-item"><span>发布时间</span><b id="release-time">-</b></div>
+        <div class="info-item"><span>当前版本</span><b id="current-version">-</b></div>
+        <div class="info-item"><span>上一稳定版本</span><b id="previous-version">-</b></div>
+        <div class="info-item"><span>监控观测对象</span><b id="monitor-target">-</b></div>
+      </div>
+
+      <div class="branch-picker">
+        <div class="branch-picker-title">
+          <span>分支管理 · 切换 / 创建</span>
+          <span id="branch-source-hint" class="muted">加载中 ...</span>
+        </div>
+        <div class="branch-picker-row">
+          <label class="branch-field">
+            <span>源分支（切换）</span>
+            <select id="branch-source"></select>
+          </label>
+          <span class="branch-arrow">→</span>
+          <div class="branch-field">
+            <span>目标分支</span>
+            <b class="branch-target-value">production(deploy)</b>
+          </div>
+          <button id="btn-refresh-branches" class="mini-btn" type="button">刷新分支</button>
+          <button id="btn-new-branch" class="mini-btn active" type="button">新建分支</button>
+        </div>
+        <div id="branch-create-form" class="branch-create-form" hidden>
+          <label class="branch-field">
+            <span>新分支名称</span>
+            <input id="branch-create-name" placeholder="feature/PROD_014" autocomplete="off" />
+          </label>
+          <label class="branch-field">
+            <span>基于分支</span>
+            <select id="branch-create-base"></select>
+          </label>
+          <div class="branch-create-actions">
+            <button id="btn-create-branch" class="mini-btn active" type="button">创建</button>
+            <button id="btn-cancel-create-branch" class="mini-btn" type="button">取消</button>
+          </div>
+        </div>
+        <div class="branch-manage-bar">
+          <button id="btn-manage-branches" class="mini-btn" type="button">管理分支</button>
+          <span class="muted">编辑 / 删除 / 受保护规则</span>
+        </div>
+        <div id="branch-manage-panel" class="branch-manage-panel" hidden>
+          <div class="branch-manage-toolbar">
+            <input id="branch-search" class="branch-search" placeholder="搜索分支名称..." autocomplete="off" />
+            <span id="branch-count" class="muted"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="branch-table">
+              <thead>
+                <tr>
+                  <th>分支名</th>
+                  <th>类型</th>
+                  <th>基于</th>
+                  <th>创建时间</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="branch-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="branch-note">切换源分支后提交 MR；新建分支在模拟模式下写入 data/branches.json，外部模式下调用真实 Git API。</div>
+      </div>
+
+      <div class="btn-group">
+        <button id="btn-submit-mr" class="btn primary">提交 MR</button>
+        <button id="btn-approve" class="btn success">审核通过</button>
+        <button id="btn-reject" class="btn danger-outline">审核驳回</button>
+        <button id="btn-rollback" class="btn warn">手动触发回滚</button>
+      </div>
+      <div class="btn-group">
+        <button id="btn-review-pass" class="btn success">评审通过</button>
+        <button id="btn-review-reject" class="btn danger-outline">评审驳回</button>
+        <button id="btn-spike" class="btn warn-outline">模拟监控异常</button>
+      </div>
+      <div id="action-msg" class="action-msg"></div>
+
+      <div class="log-block">
+        <div class="log-title"><span>流程日志</span><span class="muted">MR / 评审 / 部署 / 回滚</span></div>
+        <div id="pipeline-logs" class="log-list small"><div class="empty">暂无流程日志</div></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card services-section">
+    <div class="card-title">
+      <h2>服务接入</h2>
+      <span class="muted">Git / 监控 / 通知可以独立切换模拟或外部服务</span>
+    </div>
+    <div class="services-grid">
+      <div class="service-card">
+        <div class="service-head">
+          <div>
+            <h3>Git 接入</h3>
+            <p>GitLab / Gitee / GitHub 开放 API</p>
+          </div>
+          <span id="git-service-status" class="status-badge pending">模拟</span>
+        </div>
+        <div class="mode-switch service-mode">
+          <button class="mode-btn active" data-service="git" data-mode="mock">模拟</button>
+          <button class="mode-btn" data-service="git" data-mode="external">外部 Git</button>
+        </div>
+        <div class="form-grid service-form">
+          <label>Git 平台
+            <select id="cfg-provider">
+              <option value="gitlab">GitLab</option>
+              <option value="gitee">Gitee</option>
+              <option value="github">GitHub</option>
+            </select>
+          </label>
+          <label>服务地址
+            <input id="cfg-git-url" placeholder="https://api.github.com" />
+          </label>
+          <label class="span-2">项目 ID / owner/repo
+            <input id="cfg-git-project" placeholder="owner/repo" />
+          </label>
+          <label class="span-2">访问 Token
+            <input id="cfg-git-token" type="password" placeholder="留空表示不修改" autocomplete="new-password" />
+          </label>
+        </div>
+        <div class="service-actions">
+          <button id="btn-save-git" class="btn primary">保存 Git 配置</button>
+          <button id="btn-test-git" class="btn">测试连接</button>
+        </div>
+        <div id="git-test-result" class="service-result muted">未测试</div>
+      </div>
+
+      <div class="service-card">
+        <div class="service-head">
+          <div>
+            <h3>监控接入</h3>
+            <p>Prometheus 标准查询接口</p>
+          </div>
+          <span id="monitor-service-status" class="status-badge pending">模拟</span>
+        </div>
+        <div class="mode-switch service-mode">
+          <button class="mode-btn active" data-service="monitor" data-mode="mock">模拟</button>
+          <button class="mode-btn" data-service="monitor" data-mode="external">Prometheus</button>
+        </div>
+        <div class="form-grid service-form">
+          <label class="span-2">Prometheus 地址
+            <input id="cfg-prom-url" placeholder="http://host.docker.internal:9090" />
+          </label>
+        </div>
+        <details class="advanced">
+          <summary>高级 PromQL</summary>
+          <div class="form-grid service-form">
+            <label class="span-2">CPU
+              <input id="cfg-query-cpu" />
+            </label>
+            <label class="span-2">内存
+              <input id="cfg-query-memory" />
+            </label>
+            <label class="span-2">错误率
+              <input id="cfg-query-error-rate" />
+            </label>
+            <label class="span-2">P95 响应时间
+              <input id="cfg-query-latency" />
+            </label>
+          </div>
+        </details>
+        <div class="service-actions">
+          <button id="btn-save-monitor" class="btn primary">保存监控配置</button>
+          <button id="btn-test-monitor" class="btn">测试查询</button>
+        </div>
+        <div id="monitor-test-result" class="service-result muted">未测试</div>
+      </div>
+
+      <div class="service-card">
+        <div class="service-head">
+          <div>
+            <h3>通知接入</h3>
+            <p>企业微信 / 通用 Webhook</p>
+          </div>
+          <span id="notify-service-status" class="status-badge pending">模拟</span>
+        </div>
+        <div class="mode-switch service-mode">
+          <button class="mode-btn active" data-service="notify" data-mode="mock">模拟</button>
+          <button class="mode-btn" data-service="notify" data-mode="external" data-provider="wecom">企业微信</button>
+          <button class="mode-btn" data-service="notify" data-mode="external" data-provider="webhook">通用 Webhook</button>
+        </div>
+        <div class="form-grid service-form">
+          <label class="span-2">Webhook 地址
+            <input id="cfg-notify-url" type="password" placeholder="填写企业微信 / 通用 Webhook" autocomplete="new-password" />
+          </label>
+        </div>
+        <div class="service-actions">
+          <button id="btn-save-notify" class="btn primary">保存通知配置</button>
+          <button id="btn-test-notify" class="btn">发送测试消息</button>
+        </div>
+        <div id="notify-test-result" class="service-result muted">未测试</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card versions-section">
+    <div class="card-title">
+      <h2>历史版本</h2>
+      <span class="muted">回滚目标为上一稳定版本</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>版本号</th>
+            <th>发布时间</th>
+            <th>环境</th>
+            <th>状态</th>
+            <th>镜像标记</th>
+          </tr>
+        </thead>
+        <tbody id="version-table">
+          <tr><td colspan="5" class="empty">加载中 ...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div id="branch-modal" class="modal-mask" hidden>
+  <div class="modal-card">
+    <h3 id="branch-modal-title">编辑分支</h3>
+    <p id="branch-modal-desc" class="muted"></p>
+    <label id="branch-rename-field" class="branch-field">
+      <span>新分支名称</span>
+      <input id="branch-rename-input" autocomplete="off" />
+    </label>
+    <div class="modal-actions">
+      <button id="branch-modal-cancel" class="btn" type="button">取消</button>
+      <button id="branch-modal-confirm" class="btn primary" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ==================== 基础状态 ====================
+  const ui = {
+    charts: {},
+    busy: false,
+    configLoaded: false,
+    msgTimer: null,
+    lastStatus: null,
+    lastMonitor: null,
+    branchSourceLabel: '',
+    branchDetails: [],
+    branchModal: null,
+    branchTableSignature: '',
+    notifyProvider: 'wecom'
+  };
+
+  const STAGE_TEXT = {
+    idle: '待MR审核',
+    mr_submitted: 'MR 待审核',
+    mr_rejected: 'MR 审核驳回',
+    review: '评审中',
+    review_rejected: '评审驳回',
+    deploying: '部署中',
+    monitoring: '监控观测中',
+    alert: '告警异常',
+    success: '发布成功',
+    rolled_back: '已回滚'
+  };
+
+  const ACTIVE_STAGES = ['mr_submitted', 'review', 'deploying', 'monitoring', 'alert'];
+
+  const METRIC_DEFS = [
+    { key: 'cpu', color: '#2563eb', bg: 'rgba(37,99,235,.08)', scale: 100, unit: '%', digits: 1 },
+    { key: 'memory', color: '#7c3aed', bg: 'rgba(124,58,237,.08)', scale: 100, unit: '%', digits: 1 },
+    { key: 'error_rate', color: '#d97706', bg: 'rgba(217,119,6,.08)', scale: 20, unit: '%', digits: 2 },
+    { key: 'latency', color: '#0891b2', bg: 'rgba(8,145,178,.08)', scale: 1600, unit: 'ms', digits: 0 }
+  ];
+
+  const FLOW_DEFINITION = String.raw`flowchart LR
+    subgraph GIT["Git 分支模型"]
+      direction TB
+      MASTER["master(main)"]
+      DEVELOP["develop"]
+      PROD["production(deploy)"]
+      F3["feature/PROD_003"]
+      F13["feature/PROD_013"]
+      MASTER --- DEVELOP
+      DEVELOP --- PROD
+      F13 -.-> DEVELOP
+      F3 -.-> DEVELOP
+    end
+
+    MR["开发提交 MR"] --> AUDIT["审核人员审核 MR"]
+    AUDIT --> DECIDE{"审核通过？"}
+    DECIDE -->|通过| MERGE["合并到 production(deploy)"]
+    DECIDE -->|驳回| STOP["流程终止，不合并"]
+    MERGE --> MEETING["Code Review 上线评审会<br/>技术负责人 / 开发 / 测试 / 产品"]
+    MEETING -->|评审通过| CICD["CICD 自动化部署"]
+    MEETING -->|评审驳回| STOP
+    CICD --> ENV["部署：本地环境 → 测试环境 → 生产环境"]
+    CICD --> MON["大盘监控 1 小时<br/>CPU / 内存 / 错误率 / 响应耗时"]
+    MON -->|指标全部正常| OK["发布成功<br/>上线报告 + 通知"]
+    MON -->|任意指标超阈值| ALERT["监控告警"]
+    ALERT -->|手动 / 自动| RB["回滚至上一稳定版本"]
+    OK -.-> PROD
+    RB -.-> PROD
+    linkStyle default stroke:#dc2626,stroke-width:2px;`;
+
+  // ==================== 工具函数 ====================
+  const $ = (selector) => document.querySelector(selector);
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function statusTone(status) {
+    if (status === '发布成功') return 'success';
+    if (status === '告警异常' || status.includes('驳回')) return 'danger';
+    if (status === '已回滚') return 'warn';
+    if (['评审中', '部署中', '监控观测中'].includes(status)) return 'info';
+    return 'pending';
+  }
+
+  function setBadge(element, text, tone) {
+    element.textContent = text;
+    element.className = 'status-badge ' + tone;
+  }
+
+  function showMessage(text, type) {
+    const element = $('#action-msg');
+    element.textContent = text || '';
+    element.className = 'action-msg ' + (type || '');
+    clearTimeout(ui.msgTimer);
+    ui.msgTimer = setTimeout(() => {
+      element.textContent = '';
+      element.className = 'action-msg';
+    }, 5000);
+  }
+
+  function setConnection(ok) {
+    const element = $('#conn-state');
+    element.textContent = ok ? '服务在线' : '服务离线';
+    element.className = 'conn ' + (ok ? 'ok' : 'bad');
+  }
+
+  async function api(url, options) {
+    const response = await fetch(url, Object.assign({ cache: 'no-store' }, options || {}));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || data.message || ('请求失败 ' + response.status));
+    }
+    return data;
+  }
+
+  // ==================== 流程图 ====================
+  async function renderFlow() {
+    const container = $('#mermaid-container');
+    if (typeof mermaid === 'undefined') {
+      container.innerHTML = '<div class="empty">Mermaid.js 未加载，请检查静态资源。</div>';
+      return;
+    }
+    try {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        securityLevel: 'loose',
+        themeVariables: {
+          fontFamily: '"Microsoft YaHei", "PingFang SC", Arial, sans-serif',
+          background: '#ffffff',
+          primaryColor: '#ffffff',
+          primaryTextColor: '#1f2937',
+          primaryBorderColor: '#6b7280',
+          secondaryColor: '#f8fafc',
+          tertiaryColor: '#ffffff',
+          lineColor: '#dc2626',
+          clusterBkg: '#ffffff',
+          clusterBorder: '#d1d5db',
+          edgeLabelBackground: '#ffffff'
+        },
+        flowchart: { curve: 'basis', htmlLabels: true, nodeSpacing: 34, rankSpacing: 46 }
+      });
+      const { svg } = await mermaid.render('sop-flow-svg', FLOW_DEFINITION);
+      container.innerHTML = svg;
+    } catch (error) {
+      container.innerHTML = '<div class="empty">流程图渲染失败：' + esc(error.message) + '</div>';
+    }
+  }
+
+  // ==================== Chart.js ====================
+  function initCharts() {
+    if (typeof Chart === 'undefined') {
+      document.querySelectorAll('.chart-box').forEach((box) => {
+        box.innerHTML = '<div class="empty">图表库未加载</div>';
+      });
+      return;
+    }
+    Chart.defaults.font.family = '"Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+    Chart.defaults.font.size = 10;
+    Chart.defaults.color = '#94a3b8';
+
+    METRIC_DEFS.forEach((def) => {
+      const canvas = document.getElementById('chart-' + def.key);
+      if (!canvas) return;
+      ui.charts[def.key] = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: '指标值',
+              data: [],
+              borderColor: def.color,
+              backgroundColor: def.bg,
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.3,
+              fill: true
+            },
+            {
+              label: '阈值',
+              data: [],
+              borderColor: '#dc2626',
+              borderDash: [6, 4],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false,
+              tension: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: { intersect: false, mode: 'index' },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (context) => context.dataset.label + '：' + context.parsed.y + def.unit
+              }
+            }
+          },
+          scales: {
+            x: { display: false },
+            y: {
+              beginAtZero: true,
+              suggestedMax: def.scale,
+              ticks: {
+                maxTicksLimit: 4,
+                callback: (value) => value + def.unit
+              },
+              grid: { color: '#f1f5f9' },
+              border: { display: false }
+            }
+          }
+        }
+      });
+    });
+  }
+
+  function updateCharts(monitorData) {
+    const history = (monitorData.history || []).slice(-60);
+    METRIC_DEFS.forEach((def) => {
+      const chart = ui.charts[def.key];
+      if (!chart) return;
+      const threshold = Number((monitorData.thresholds || {})[def.key] || 0);
+      const values = history.map((item) => Number(item[def.key] || 0));
+      chart.data.labels = history.map((item) => item.time);
+      chart.data.datasets[0].data = values;
+      chart.data.datasets[1].data = history.map(() => threshold);
+
+      const latest = values.length ? values[values.length - 1] : null;
+      const over = latest !== null && latest > threshold;
+      chart.data.datasets[0].borderColor = over ? '#dc2626' : def.color;
+      chart.data.datasets[0].backgroundColor = over ? 'rgba(220,38,38,.08)' : def.bg;
+      chart.update('none');
+    });
+  }
+
+  // ==================== 渲染：监控面板 ====================
+  function renderMonitor(monitorData) {
+    const thresholds = monitorData.thresholds || {};
+    const metrics = monitorData.metrics || {};
+    const hasValue = Boolean(metrics.timestamp);
+
+    METRIC_DEFS.forEach((def) => {
+      const card = document.getElementById('metric-' + def.key);
+      if (!card) return;
+      const value = Number(metrics[def.key] || 0);
+      const threshold = Number(thresholds[def.key] || 0);
+      const over = hasValue && value > threshold;
+
+      card.classList.toggle('alert', over);
+      card.querySelector('.metric-value b').textContent = hasValue
+        ? value.toFixed(def.digits)
+        : '--';
+      card.querySelector('.metric-badge').textContent = over ? '超标' : '正常';
+      const thresholdNode = card.querySelector('[data-threshold="' + def.key + '"]');
+      if (thresholdNode) thresholdNode.textContent = threshold;
+    });
+
+    const total = Number(monitorData.total_minutes || 0);
+    const elapsed = Number(monitorData.elapsed_minutes || 0);
+    const remaining = Math.max(0, Number(monitorData.remaining_minutes || 0));
+    $('#monitor-progress').style.width = total ? Math.min(100, (elapsed / total) * 100) + '%' : '0%';
+    $('#monitor-window').textContent = total ? elapsed + ' / ' + total + ' 分钟（剩余 ' + remaining + '）' : '-';
+    $('#monitor-version').textContent = monitorData.source_version || '-';
+    $('#monitor-source').textContent = monitorData.adapter || '-';
+    $('#monitor-target').textContent = monitorData.source_version || '-';
+
+    let label = '未启动';
+    let tone = 'pending';
+    if (monitorData.running) {
+      if (monitorData.abnormal) {
+        label = '告警中';
+        tone = 'danger';
+      } else {
+        label = '观测中';
+        tone = 'info';
+      }
+    } else if (monitorData.result === 'success') {
+      label = '已完成';
+      tone = 'success';
+    } else if (monitorData.result === 'rolled_back') {
+      label = '已回滚';
+      tone = 'warn';
+    }
+    setBadge($('#monitor-state'), label, tone);
+
+    updateCharts(monitorData);
+
+    const logBox = $('#monitor-logs');
+    const logs = (monitorData.logs || []).slice(-80);
+    logBox.innerHTML = logs.length
+      ? logs.map(logLine).join('')
+      : '<div class="empty">暂无监控日志</div>';
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function logLine(entry) {
+    return '<div class="log-line ' + esc(entry.level || 'info') + '">' +
+      '<span class="log-time">' + esc(entry.time) + '</span>' +
+      '<span class="log-msg">' + esc(entry.message) + '</span>' +
+      '</div>';
+  }
+
+  // ==================== 渲染：流水线状态 ====================
+  function renderStatus(status) {
+    const pipelineData = status.pipeline || {};
+    const stage = pipelineData.stage || 'idle';
+    const statusText = pipelineData.status || '待MR审核';
+    const tone = statusTone(statusText);
+
+    setBadge($('#pipeline-status'), statusText, tone);
+    setBadge($('#pipeline-status-top'), statusText, tone);
+
+    $('#current-stage').textContent = STAGE_TEXT[stage] || stage;
+    $('#current-branch').textContent = pipelineData.branch || '-';
+    $('#release-time').textContent = pipelineData.release_time || '-';
+    $('#current-version').textContent = status.current_version || '-';
+    $('#previous-version').textContent = status.previous_stable || '无';
+
+    const logBox = $('#pipeline-logs');
+    const logs = (pipelineData.logs || []).slice(-30);
+    logBox.innerHTML = logs.length
+      ? logs.map(logLine).join('')
+      : '<div class="empty">暂无流程日志</div>';
+    logBox.scrollTop = logBox.scrollHeight;
+
+    const active = ACTIVE_STAGES.includes(stage);
+    const canRollback = ['monitoring', 'alert', 'success'].includes(stage);
+
+    // 分支选择：流程运行中锁定并显示本次实际使用的源分支
+    const sourceSelect = $('#branch-source');
+    const mrSource = pipelineData.mr && pipelineData.mr.source;
+    if (active && mrSource) {
+      if (!Array.from(sourceSelect.options).some((option) => option.value === mrSource)) {
+        sourceSelect.add(new Option(mrSource, mrSource));
+      }
+      sourceSelect.value = mrSource;
+    }
+    const hasSource = Boolean(sourceSelect.value);
+
+    setDisabled('#btn-submit-mr', active || !hasSource);
+    setDisabled('#branch-source', active);
+    setDisabled('#btn-refresh-branches', active);
+    setDisabled('#btn-new-branch', active);
+    if (active) hideCreateBranchForm();
+    setDisabled('#btn-approve', stage !== 'mr_submitted');
+    setDisabled('#btn-reject', stage !== 'mr_submitted');
+    setDisabled('#btn-review-pass', stage !== 'review');
+    setDisabled('#btn-review-reject', stage !== 'review');
+    setDisabled('#btn-rollback', !canRollback);
+    setDisabled('#btn-spike', !(pipelineData.stage && ui.lastMonitor && ui.lastMonitor.running && String(ui.lastMonitor.adapter || '').startsWith('模拟监控')));
+
+    // 分支表格的“当前 / 受保护 / 锁定”状态随流水线刷新
+    renderBranchTable();
+
+    // 三个服务卡片的状态、模式按钮、测试结果
+    renderServices(status);
+  }
+
+  function setDisabled(selector, disabled) {
+    const element = $(selector);
+    if (element) element.disabled = Boolean(disabled) || ui.busy;
+  }
+
+  // ==================== 渲染：版本列表 ====================
+  function versionStatusText(status) {
+    return {
+      stable: '稳定',
+      deploying: '部署中',
+      rolled_back: '已回滚',
+      failed: '失败'
+    }[status] || status;
+  }
+
+  function renderVersions(versionData) {
+    const rows = (versionData.versions || []).map((item) => {
+      const current = item.version === versionData.current_version;
+      return '<tr class="' + (current ? 'current' : '') + '">' +
+        '<td><b>' + esc(item.version) + '</b>' + (current ? '<span class="tag">当前</span>' : '') + '</td>' +
+        '<td>' + esc(item.created_at || '-') + '</td>' +
+        '<td>' + esc(item.environment || '-') + '</td>' +
+        '<td class="v-' + esc(item.status) + '">' + esc(versionStatusText(item.status)) + '</td>' +
+        '<td class="mono">' + esc(item.image || '-') + '</td>' +
+        '</tr>';
+    });
+    $('#version-table').innerHTML = rows.length
+      ? rows.join('')
+      : '<tr><td colspan="5" class="empty">暂无版本记录</td></tr>';
+  }
+
+  // ==================== 数据刷新 ====================
+  async function refresh() {
+    try {
+      const [status, monitorData, versionData] = await Promise.all([
+        api('/api/status'),
+        api('/api/monitor'),
+        api('/api/versions')
+      ]);
+      ui.lastStatus = status;
+      ui.lastMonitor = monitorData;
+      renderStatus(status);
+      renderMonitor(monitorData);
+      renderVersions(versionData);
+      setConnection(true);
+    } catch (error) {
+      setConnection(false);
+    }
+  }
+
+  // ==================== 分支选择 ====================
+  const BRANCH_TYPE_LABELS = {
+    mainline: '主干',
+    feature: '功能',
+    hotfix: '修复',
+    release: '发布',
+    branch: '普通'
+  };
+
+  function applyBranches(branches, label, details, preferredName) {
+    const select = $('#branch-source');
+    const previous = select.value;
+    const statusSource = ui.lastStatus && ui.lastStatus.pipeline && ui.lastStatus.pipeline.mr
+      ? ui.lastStatus.pipeline.mr.source
+      : '';
+    const preferred = preferredName || previous || statusSource || 'feature/PROD_013';
+    const unique = Array.from(new Set((branches || []).filter(Boolean)));
+    const isMock = String(label || '').includes('模拟');
+
+    // 模拟模式保留当前选中项；外部模式以真实分支列表为准
+    if (preferred && !unique.includes(preferred) && isMock) {
+      unique.unshift(preferred);
+    }
+
+    select.innerHTML = unique
+      .map((name) => '<option value="' + esc(name) + '">' + esc(name) + '</option>')
+      .join('');
+
+    if (unique.includes(preferred)) {
+      select.value = preferred;
+    } else if (unique.length) {
+      select.value = unique.find((name) => name.startsWith('feature')) || unique[0];
+    }
+
+    // 新建分支的“基于分支”下拉与当前分支列表保持一致
+    const baseSelect = $('#branch-create-base');
+    if (baseSelect) {
+      baseSelect.innerHTML = unique
+        .map((name) => '<option value="' + esc(name) + '">' + esc(name) + '</option>')
+        .join('');
+      baseSelect.value = unique.includes('develop') ? 'develop' : select.value;
+    }
+
+    ui.branchDetails = Array.isArray(details) ? details : [];
+    ui.branchSourceLabel = label || '';
+    $('#branch-source-hint').textContent = label ? '分支来源：' + label : '';
+    renderBranchTable();
+  }
+
+  function renderBranchTable() {
+    const tbody = $('#branch-table-body');
+    if (!tbody) return;
+
+    const search = ($('#branch-search').value || '').trim().toLowerCase();
+    const currentSource = ui.lastStatus && ui.lastStatus.pipeline && ui.lastStatus.pipeline.mr
+      ? ui.lastStatus.pipeline.mr.source
+      : '';
+    const locked = Boolean(
+      ui.lastStatus && ACTIVE_STAGES.includes(ui.lastStatus.pipeline.stage)
+    );
+    const details = ui.branchDetails || [];
+    const filtered = details.filter(
+      (item) => !search || item.name.toLowerCase().includes(search)
+    );
+
+    // 避免每秒轮询时重复重建表格，影响点击操作
+    const signature = JSON.stringify({
+      names: details.map((item) => item.name),
+      types: details.map((item) => item.type),
+      bases: details.map((item) => item.base),
+      protected: details.map((item) => Boolean(item.protected)),
+      current: currentSource,
+      locked,
+      search
+    });
+    if (signature === ui.branchTableSignature) {
+      return;
+    }
+    ui.branchTableSignature = signature;
+
+    $('#branch-count').textContent = locked
+      ? '流程运行中，分支操作已锁定'
+      : '共 ' + details.length + ' 个分支' + (search ? '，匹配 ' + filtered.length + ' 个' : '');
+
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">暂无匹配分支</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((item) => {
+      const isCurrent = item.name === currentSource;
+      const isProtected = Boolean(item.protected);
+      const badges = [];
+      if (isCurrent) badges.push('<span class="branch-badge current">当前</span>');
+      if (isProtected) badges.push('<span class="branch-badge protected">受保护</span>');
+      if (!badges.length) badges.push('<span class="branch-badge">普通</span>');
+
+      const switchDisabled = isCurrent || locked ? ' disabled' : '';
+      const editDisabled = isProtected || locked ? ' disabled' : '';
+      const deleteDisabled = isProtected || isCurrent || locked ? ' disabled' : '';
+
+      return '<tr>' +
+        '<td class="branch-name">' + esc(item.name) + '</td>' +
+        '<td>' + esc(BRANCH_TYPE_LABELS[item.type] || item.type || '-') + '</td>' +
+        '<td class="mono">' + esc(item.base || '-') + '</td>' +
+        '<td>' + esc(item.created_at || '-') + '</td>' +
+        '<td>' + badges.join('') + '</td>' +
+        '<td><div class="branch-actions">' +
+          '<button type="button" data-branch-action="switch" data-name="' + esc(item.name) + '"' + switchDisabled + '>切换</button>' +
+          '<button type="button" data-branch-action="edit" data-name="' + esc(item.name) + '"' + editDisabled + '>编辑</button>' +
+          '<button type="button" class="danger" data-branch-action="delete" data-name="' + esc(item.name) + '"' + deleteDisabled + '>删除</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  async function loadBranches(notify, preferredName) {
+    $('#branch-source-hint').textContent = '加载中 ...';
+    try {
+      const data = await api('/api/git/branches');
+      const branches = Array.isArray(data.branches) ? data.branches : [];
+      if (!branches.length) {
+        throw new Error('未获取到分支列表');
+      }
+      applyBranches(branches, data.source || 'Git', data.details || [], preferredName);
+      if (notify) {
+        showMessage('分支列表已刷新：' + (data.source || 'Git'), 'success');
+      }
+    } catch (error) {
+      const gitMode = ui.lastStatus && ui.lastStatus.adapter_status && ui.lastStatus.adapter_status.git
+        ? ui.lastStatus.adapter_status.git.mode
+        : 'mock';
+
+      // 外部 Git 模式不再静默回退模拟分支，直接提示并禁用提交
+      if (gitMode === 'external') {
+        $('#branch-source').innerHTML = '';
+        ui.branchDetails = [];
+        ui.branchTableSignature = '';
+        $('#branch-source-hint').textContent = 'Git 外部模式不可用：' + error.message;
+        renderBranchTable();
+        if (notify) {
+          showMessage('Git 分支拉取失败：' + error.message, 'error');
+        }
+        if (ui.lastStatus) {
+          renderStatus(ui.lastStatus);
+        }
+        return;
+      }
+
+      // 模拟模式异常时回退内置分支
+      const fallback = [
+        'master(main)',
+        'develop',
+        'production(deploy)',
+        'feature/PROD_003',
+        'feature/PROD_013'
+      ];
+      const fallbackDetails = fallback.map((name) => ({
+        name,
+        type: name.includes('/') ? 'feature' : 'mainline',
+        base: name.includes('/') ? 'develop' : null,
+        created_at: null,
+        protected: ['master(main)', 'develop', 'production(deploy)'].includes(name)
+      }));
+      applyBranches(fallback, '模拟 Git', fallbackDetails, preferredName);
+      if (notify) {
+        showMessage('分支拉取失败，已回退内置分支：' + error.message, 'error');
+      }
+    }
+    if (ui.lastStatus) {
+      renderStatus(ui.lastStatus);
+    }
+  }
+
+  function showCreateBranchForm() {
+    const form = $('#branch-create-form');
+    form.hidden = false;
+    const baseSelect = $('#branch-create-base');
+    if (!baseSelect.options.length) {
+      baseSelect.innerHTML = $('#branch-source').innerHTML;
+    }
+    if (Array.from(baseSelect.options).some((option) => option.value === 'develop')) {
+      baseSelect.value = 'develop';
+    }
+    $('#branch-create-name').focus();
+  }
+
+  function hideCreateBranchForm() {
+    const form = $('#branch-create-form');
+    if (form) form.hidden = true;
+  }
+
+  async function createBranch() {
+    if (ui.busy) return;
+    const name = $('#branch-create-name').value.trim();
+    const base = $('#branch-create-base').value;
+    if (!name) {
+      showMessage('请输入新分支名称', 'error');
+      return;
+    }
+    if (!base) {
+      showMessage('请选择基础分支', 'error');
+      return;
+    }
+
+    ui.busy = true;
+    try {
+      const data = await api('/api/git/branches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, base_branch: base })
+      });
+      showMessage(data.message || '分支创建成功', 'success');
+      $('#branch-create-name').value = '';
+      hideCreateBranchForm();
+      applyBranches(data.branches || [], data.source || '', data.details || [], name);
+      const sourceSelect = $('#branch-source');
+      if (Array.from(sourceSelect.options).some((option) => option.value === name)) {
+        sourceSelect.value = name;
+      }
+    } catch (error) {
+      showMessage(error.message, 'error');
+    } finally {
+      ui.busy = false;
+      await refresh();
+    }
+  }
+
+  function toggleBranchManagePanel() {
+    const panel = $('#branch-manage-panel');
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      renderBranchTable();
+    }
+  }
+
+  function switchBranch(name) {
+    const select = $('#branch-source');
+    if (Array.from(select.options).some((option) => option.value === name)) {
+      select.value = name;
+      showMessage('已切换源分支：' + name, 'success');
+      renderBranchTable();
+    }
+  }
+
+  function openBranchModal(action, name) {
+    ui.branchModal = { action, name };
+    const renameField = $('#branch-rename-field');
+    const input = $('#branch-rename-input');
+
+    if (action === 'rename') {
+      $('#branch-modal-title').textContent = '编辑分支';
+      $('#branch-modal-desc').textContent = '将分支 ' + name + ' 重命名。运行中的流程、受保护分支不允许编辑。';
+      renameField.hidden = false;
+      input.value = name;
+      $('#branch-modal-confirm').textContent = '保存';
+    } else {
+      $('#branch-modal-title').textContent = '删除分支';
+      $('#branch-modal-desc').textContent = '确认删除分支 ' + name + '？删除后不可恢复。';
+      renameField.hidden = true;
+      $('#branch-modal-confirm').textContent = '确认删除';
+    }
+
+    $('#branch-modal').hidden = false;
+    if (action === 'rename') {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function closeBranchModal() {
+    ui.branchModal = null;
+    const modal = $('#branch-modal');
+    if (modal) modal.hidden = true;
+  }
+
+  async function confirmBranchModal() {
+    if (!ui.branchModal || ui.busy) return;
+    const { action, name } = ui.branchModal;
+    ui.busy = true;
+
+    try {
+      if (action === 'rename') {
+        const newName = $('#branch-rename-input').value.trim();
+        if (!newName) {
+          showMessage('请输入新的分支名称', 'error');
+          return;
+        }
+        if (newName === name) {
+          showMessage('新分支名称与原名称相同', 'error');
+          return;
+        }
+        const wasSelected = $('#branch-source').value === name;
+        const data = await api('/api/git/branches', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ old_name: name, new_name: newName })
+        });
+        applyBranches(
+          data.branches || [],
+          data.source || '',
+          data.details || [],
+          wasSelected ? newName : undefined
+        );
+        if (wasSelected) {
+          $('#branch-source').value = newName;
+        }
+        showMessage(data.message || '分支已重命名', 'success');
+      } else {
+        const currentSelection = $('#branch-source').value;
+        const data = await api('/api/git/branches?name=' + encodeURIComponent(name), {
+          method: 'DELETE'
+        });
+        applyBranches(data.branches || [], data.source || '', data.details || [], currentSelection);
+        showMessage(data.message || '分支已删除', 'success');
+      }
+      closeBranchModal();
+    } catch (error) {
+      showMessage(error.message, 'error');
+    } finally {
+      ui.busy = false;
+      await refresh();
+    }
+  }
+
+  // ==================== 服务接入 ====================
+  const GIT_PROVIDER_DEFAULTS = {
+    gitlab: { url: 'https://gitlab.com', project: 'group/project' },
+    gitee: { url: 'https://gitee.com', project: 'owner/repo' },
+    github: { url: 'https://api.github.com', project: 'owner/repo' }
+  };
+
+  function updateGitProviderHints(forceUrl) {
+    const provider = $('#cfg-provider').value || 'gitlab';
+    const defaults = GIT_PROVIDER_DEFAULTS[provider] || GIT_PROVIDER_DEFAULTS.gitlab;
+    $('#cfg-git-project').placeholder = defaults.project;
+
+    const currentUrl = $('#cfg-git-url').value.trim();
+    const knownUrls = Object.values(GIT_PROVIDER_DEFAULTS)
+      .map((item) => item.url)
+      .concat('https://github.com');
+    if (forceUrl || !currentUrl || knownUrls.includes(currentUrl)) {
+      $('#cfg-git-url').value = defaults.url;
+    }
+  }
+
+  async function loadConfig() {
+    try {
+      const data = await api('/api/config');
+      const config = data.config || {};
+      const git = config.git || {};
+      const prometheus = config.prometheus || {};
+      const notify = config.notify || {};
+
+      $('#cfg-provider').value = git.provider || 'gitlab';
+      $('#cfg-git-url').value = git.base_url || '';
+      $('#cfg-git-project').value = git.project_id || '';
+      $('#cfg-git-token').value = '';
+      $('#cfg-git-token').placeholder = git.token_set ? '已配置，留空表示不修改' : '填写访问 Token';
+      updateGitProviderHints(!git.base_url);
+
+      $('#cfg-prom-url').value = prometheus.base_url || '';
+      $('#cfg-query-cpu').value = prometheus.query_cpu || '';
+      $('#cfg-query-memory').value = prometheus.query_memory || '';
+      $('#cfg-query-error-rate').value = prometheus.query_error_rate || '';
+      $('#cfg-query-latency').value = prometheus.query_latency || '';
+
+      $('#cfg-notify-url').value = '';
+      $('#cfg-notify-url').placeholder = notify.webhook_set
+        ? '已配置，留空表示不修改'
+        : '填写企业微信 / 通用 Webhook';
+      ui.notifyProvider = notify.provider || 'wecom';
+      ui.configLoaded = true;
+    } catch (error) {
+      showMessage('配置加载失败：' + error.message, 'error');
+    }
+  }
+
+  async function saveGitConfig(showToast) {
+    if (ui.busy) return false;
+    const token = $('#cfg-git-token').value.trim();
+    const payload = {
+      git: {
+        provider: $('#cfg-provider').value,
+        base_url: $('#cfg-git-url').value.trim(),
+        project_id: $('#cfg-git-project').value.trim()
+      }
+    };
+    if (token) payload.git.token = token;
+
+    try {
+      const data = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (showToast) showMessage(data.message || 'Git 配置已保存', 'success');
+      $('#cfg-git-token').value = '';
+      await loadConfig();
+      await refresh();
+      return true;
+    } catch (error) {
+      showMessage('Git 配置保存失败：' + error.message, 'error');
+      return false;
+    }
+  }
+
+  async function saveMonitorConfig(showToast) {
+    if (ui.busy) return false;
+    const payload = {
+      prometheus: {
+        base_url: $('#cfg-prom-url').value.trim(),
+        query_cpu: $('#cfg-query-cpu').value.trim(),
+        query_memory: $('#cfg-query-memory').value.trim(),
+        query_error_rate: $('#cfg-query-error-rate').value.trim(),
+        query_latency: $('#cfg-query-latency').value.trim()
+      }
+    };
+    try {
+      const data = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (showToast) showMessage(data.message || '监控配置已保存', 'success');
+      await loadConfig();
+      await refresh();
+      return true;
+    } catch (error) {
+      showMessage('监控配置保存失败：' + error.message, 'error');
+      return false;
+    }
+  }
+
+  async function saveNotifyConfig(showToast) {
+    if (ui.busy) return false;
+    const payload = { notify: { provider: ui.notifyProvider || 'wecom' } };
+    const webhook = $('#cfg-notify-url').value.trim();
+    if (webhook) payload.notify.webhook_url = webhook;
+    try {
+      const data = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (showToast) showMessage(data.message || '通知配置已保存', 'success');
+      $('#cfg-notify-url').value = '';
+      await loadConfig();
+      await refresh();
+      return true;
+    } catch (error) {
+      showMessage('通知配置保存失败：' + error.message, 'error');
+      return false;
+    }
+  }
+
+  async function testService(service) {
+    if (ui.busy) return;
+    const save = service === 'git'
+      ? saveGitConfig
+      : service === 'monitor'
+        ? saveMonitorConfig
+        : saveNotifyConfig;
+    const saved = await save(false);
+    if (!saved) return;
+
+    ui.busy = true;
+    try {
+      const data = await api('/api/adapters/' + service + '/test', { method: 'POST' });
+      showMessage(data.message || '测试成功', 'success');
+    } catch (error) {
+      showMessage('测试失败：' + error.message, 'error');
+    } finally {
+      ui.busy = false;
+      await refresh();
+    }
+  }
+
+  async function switchServiceMode(service, mode, provider) {
+    if (ui.busy) return;
+
+    // 切到外部模式前先保存当前卡片，确保使用表单里的地址和密钥
+    if (mode === 'external') {
+      if (service === 'notify' && provider) {
+        ui.notifyProvider = provider;
+      }
+      const save = service === 'git'
+        ? saveGitConfig
+        : service === 'monitor'
+          ? saveMonitorConfig
+          : saveNotifyConfig;
+      const saved = await save(false);
+      if (!saved) return;
+    }
+
+    ui.busy = true;
+    try {
+      const body = { mode };
+      if (provider) body.provider = provider;
+      const data = await api('/api/adapters/' + service + '/mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      showMessage(data.message || '服务模式已更新', 'success');
+      await loadConfig();
+      await refresh();
+      if (service === 'git') {
+        await loadBranches();
+      }
+    } catch (error) {
+      showMessage(error.message, 'error');
+    } finally {
+      ui.busy = false;
+      await refresh();
+    }
+  }
+
+  function serviceStatusInfo(service, info) {
+    if ((info.mode || 'mock') === 'mock') {
+      return { label: '模拟', tone: 'info' };
+    }
+    if (!info.configured) {
+      if (service === 'git') {
+        return { label: '未配置', tone: 'danger' };
+      }
+      return { label: '未配置 · 回退模拟', tone: 'warn' };
+    }
+    if (info.last_test_ok === true) {
+      return { label: '已连接', tone: 'success' };
+    }
+    if (info.last_test_ok === false) {
+      return {
+        label: service === 'git' ? '连接失败' : '连接失败 · 回退模拟',
+        tone: 'danger'
+      };
+    }
+    return { label: '已配置 · 未测试', tone: 'pending' };
+  }
+
+  function renderServices(status) {
+    const adapterStatus = status.adapter_status || {};
+    const stage = status.pipeline && status.pipeline.stage;
+    const locked = ['deploying', 'monitoring', 'alert'].includes(stage);
+
+    ['git', 'monitor', 'notify'].forEach((service) => {
+      const info = adapterStatus[service] || { mode: 'mock', configured: false };
+      const badge = document.getElementById(service + '-service-status');
+      if (badge) {
+        const meta = serviceStatusInfo(service, info);
+        setBadge(badge, meta.label, meta.tone);
+      }
+      const result = document.getElementById(service + '-test-result');
+      if (result) {
+        if (info.last_test_at) {
+          result.textContent = '最近测试：' + info.last_test_at + ' · ' +
+            (info.last_test_ok ? '成功' : '失败：' + (info.last_error || '未知错误'));
+          result.className = 'service-result ' + (info.last_test_ok ? 'ok' : 'error');
+        } else {
+          result.textContent = '未测试';
+          result.className = 'service-result muted';
+        }
+      }
+    });
+
+    const modes = ['git', 'monitor', 'notify'].map(
+      (service) => (adapterStatus[service] || {}).mode || 'mock'
+    );
+    const allMock = modes.every((mode) => mode === 'mock');
+    const allExternal = modes.every((mode) => mode === 'external');
+    $('#header-mode').textContent = allMock ? '模拟模式' : allExternal ? '外部接入模式' : '混合模式';
+    $('#header-mode').title = ['git', 'monitor', 'notify']
+      .map((service) => service + ':' + ((adapterStatus[service] || {}).mode || 'mock'))
+      .join(' / ');
+
+    document.querySelectorAll('.service-mode .mode-btn').forEach((button) => {
+      const service = button.dataset.service;
+      const mode = button.dataset.mode;
+      const provider = button.dataset.provider;
+      const info = adapterStatus[service] || {};
+      let active = (info.mode || 'mock') === mode;
+      if (service === 'notify' && mode === 'external') {
+        active = info.mode === 'external' && ((info.provider || 'wecom') === provider);
+      }
+      button.classList.toggle('active', active);
+      button.disabled = locked || ui.busy;
+    });
+
+    const monitorMode = (adapterStatus.monitor || {}).mode || 'mock';
+    $('#monitor-mode-mock').classList.toggle('active', monitorMode !== 'external');
+    $('#monitor-mode-external').classList.toggle('active', monitorMode === 'external');
+    $('#monitor-mode-mock').disabled = locked || ui.busy;
+    $('#monitor-mode-external').disabled = locked || ui.busy;
+  }
+
+  // ==================== 操作 ====================
+  async function runAction(url, payload) {
+    if (ui.busy) return;
+    ui.busy = true;
+    try {
+      const data = await api(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+      showMessage(data.message || '操作成功', 'success');
+      await refresh();
+    } catch (error) {
+      showMessage(error.message, 'error');
+    } finally {
+      ui.busy = false;
+      await refresh();
+    }
+  }
+
+  // ==================== 初始化 ====================
+  function bindEvents() {
+    $('#btn-submit-mr').addEventListener('click', () => {
+      const source = $('#branch-source').value;
+      if (!source) {
+        showMessage('请先选择源分支', 'error');
+        return;
+      }
+      runAction('/api/mr/submit', {
+        source_branch: source,
+        target_branch: 'production'
+      });
+    });
+    $('#btn-approve').addEventListener('click', () => runAction('/api/mr/review', {
+      approved: true,
+      comment: '代码规范与变更范围检查通过'
+    }));
+    $('#btn-reject').addEventListener('click', () => runAction('/api/mr/review', {
+      approved: false,
+      comment: '代码存在风险，驳回修改'
+    }));
+    $('#btn-review-pass').addEventListener('click', () => runAction('/api/review/decision', { approved: true }));
+    $('#btn-review-reject').addEventListener('click', () => runAction('/api/review/decision', { approved: false }));
+    $('#btn-rollback').addEventListener('click', () => runAction('/api/rollback'));
+    $('#btn-spike').addEventListener('click', () => runAction('/api/monitor/spike'));
+    $('#btn-refresh-branches').addEventListener('click', () => loadBranches(true));
+    $('#btn-new-branch').addEventListener('click', showCreateBranchForm);
+    $('#btn-cancel-create-branch').addEventListener('click', hideCreateBranchForm);
+    $('#btn-create-branch').addEventListener('click', createBranch);
+    $('#branch-create-name').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') createBranch();
+    });
+    $('#btn-manage-branches').addEventListener('click', toggleBranchManagePanel);
+    $('#branch-search').addEventListener('input', renderBranchTable);
+    $('#branch-table-body').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-branch-action]');
+      if (!button || button.disabled) return;
+      const name = button.dataset.name;
+      const action = button.dataset.branchAction;
+      if (action === 'switch') {
+        switchBranch(name);
+      } else if (action === 'edit') {
+        openBranchModal('rename', name);
+      } else if (action === 'delete') {
+        openBranchModal('delete', name);
+      }
+    });
+    $('#branch-modal-cancel').addEventListener('click', closeBranchModal);
+    $('#branch-modal-confirm').addEventListener('click', confirmBranchModal);
+    $('#branch-modal').addEventListener('click', (event) => {
+      if (event.target === event.currentTarget) closeBranchModal();
+    });
+    $('#branch-rename-input').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') confirmBranchModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('#branch-modal').hidden) closeBranchModal();
+    });
+    document.querySelectorAll('.service-mode .mode-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        switchServiceMode(
+          button.dataset.service,
+          button.dataset.mode,
+          button.dataset.provider || undefined
+        );
+      });
+    });
+    $('#cfg-provider').addEventListener('change', () => updateGitProviderHints(false));
+    $('#btn-save-git').addEventListener('click', () => saveGitConfig(true));
+    $('#btn-save-monitor').addEventListener('click', () => saveMonitorConfig(true));
+    $('#btn-save-notify').addEventListener('click', () => saveNotifyConfig(true));
+    $('#btn-test-git').addEventListener('click', () => testService('git'));
+    $('#btn-test-monitor').addEventListener('click', () => testService('monitor'));
+    $('#btn-test-notify').addEventListener('click', () => testService('notify'));
+    $('#monitor-mode-mock').addEventListener('click', () => switchServiceMode('monitor', 'mock'));
+    $('#monitor-mode-external').addEventListener('click', () => switchServiceMode('monitor', 'external'));
+  }
+
+  async function boot() {
+    bindEvents();
+    await renderFlow();
+    initCharts();
+    await loadConfig();
+    await refresh();
+    await loadBranches();
+    setInterval(refresh, 1000);
+  }
+
+  boot();
+</script>
+</body>
+</html>

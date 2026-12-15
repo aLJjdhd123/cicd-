@@ -1,0 +1,192 @@
+{
+  "stage": "rolled_back",
+  "status": "已回滚",
+  "branch": "production(deploy)",
+  "release_time": "2026-12-09 20:16:43",
+  "rollback_time": "2026-12-09 20:16:49",
+  "mr": {
+    "id": "MR-MOCK-001",
+    "title": "PROD-013 订单流程优化",
+    "source": "feature/PROD_013",
+    "target": "production",
+    "submitter": "张开发",
+    "reviewer": "李审核",
+    "result": "approved",
+    "comment": "代码规范与变更范围检查通过",
+    "url": "",
+    "external": false
+  },
+  "review": {
+    "status": "passed",
+    "participants": [
+      {
+        "role": "技术负责人",
+        "name": "王一号 / 王二号",
+        "result": "passed"
+      },
+      {
+        "role": "开发",
+        "name": "张开发",
+        "result": "passed"
+      },
+      {
+        "role": "测试",
+        "name": "赵测试",
+        "result": "passed"
+      },
+      {
+        "role": "产品经理",
+        "name": "钱产品",
+        "result": "passed"
+      }
+    ]
+  },
+  "deploy": {
+    "environment": "生产环境",
+    "steps": [
+      {
+        "name": "本地环境",
+        "status": "done"
+      },
+      {
+        "name": "测试环境",
+        "status": "done"
+      },
+      {
+        "name": "生产环境",
+        "status": "done"
+      }
+    ]
+  },
+  "branches": [
+    {
+      "name": "master(main)",
+      "status": "idle"
+    },
+    {
+      "name": "develop",
+      "status": "merged"
+    },
+    {
+      "name": "production(deploy)",
+      "status": "merged"
+    },
+    {
+      "name": "feature/PROD_003",
+      "status": "idle"
+    },
+    {
+      "name": "feature/PROD_013",
+      "status": "merged"
+    }
+  ],
+  "logs": [
+    {
+      "time": "20:16:36",
+      "level": "info",
+      "message": "开发提交 MR：feature/PROD_013 → production（数据源：模拟 Git）"
+    },
+    {
+      "time": "20:16:37",
+      "level": "success",
+      "message": "模拟模式：MR 审核通过，feature 分支已合并"
+    },
+    {
+      "time": "20:16:37",
+      "level": "info",
+      "message": "变更已合并至 production(deploy)，进入 Code Review 上线评审会"
+    },
+    {
+      "time": "20:16:40",
+      "level": "success",
+      "message": "评审会通过，触发 CICD 自动化部署"
+    },
+    {
+      "time": "20:16:40",
+      "level": "info",
+      "message": "CICD：创建版本 v1.6.0，镜像标记 git-cicd-sop:v1.6.0"
+    },
+    {
+      "time": "20:16:40",
+      "level": "info",
+      "message": "CICD：开始部署至本地环境 ..."
+    },
+    {
+      "time": "20:16:41",
+      "level": "success",
+      "message": "CICD：本地环境部署完成"
+    },
+    {
+      "time": "20:16:41",
+      "level": "info",
+      "message": "CICD：开始部署至测试环境 ..."
+    },
+    {
+      "time": "20:16:42",
+      "level": "success",
+      "message": "CICD：测试环境部署完成"
+    },
+    {
+      "time": "20:16:42",
+      "level": "info",
+      "message": "CICD：开始部署至生产环境 ..."
+    },
+    {
+      "time": "20:16:43",
+      "level": "success",
+      "message": "CICD：生产环境部署完成"
+    },
+    {
+      "time": "20:16:43",
+      "level": "success",
+      "message": "生产环境全量发布完成：v1.6.0"
+    },
+    {
+      "time": "20:16:43",
+      "level": "info",
+      "message": "CICD：启动大盘监控，持续观测 60 个模拟分钟"
+    },
+    {
+      "time": "20:16:45",
+      "level": "error",
+      "message": "监控指标超过阈值：CPU 89.3% > 阈值 80.0%；内存 86.1% > 阈值 85.0%；错误率 10.19% > 阈值 5.0%；响应耗时 1324.0ms > 阈值 800.0ms"
+    },
+    {
+      "time": "20:16:45",
+      "level": "info",
+      "message": "通知[模拟通知]：监控告警通知 — 模拟通知已记录"
+    },
+    {
+      "time": "20:16:46",
+      "level": "info",
+      "message": "通知[模拟通知]：监控告警通知 — 模拟通知已记录"
+    },
+    {
+      "time": "20:16:47",
+      "level": "info",
+      "message": "通知[模拟通知]：监控告警通知 — 模拟通知已记录"
+    },
+    {
+      "time": "20:16:48",
+      "level": "info",
+      "message": "通知[模拟通知]：监控告警通知 — 模拟通知已记录"
+    },
+    {
+      "time": "20:16:49",
+      "level": "warn",
+      "message": "连续 5 个周期指标异常，自动回滚：版本 v1.6.0 → v1.2.0，监控对象同步切换"
+    },
+    {
+      "time": "20:16:49",
+      "level": "info",
+      "message": "通知[模拟通知]：版本回滚通知 — 模拟通知已记录"
+    }
+  ],
+  "updated_at": "2026-12-09 20:16:49",
+  "rollback_report": {
+    "from": "v1.6.0",
+    "to": "v1.2.0",
+    "reason": "连续 5 个周期指标异常，自动回滚",
+    "time": "2026-12-09 20:16:49"
+  }
+}
